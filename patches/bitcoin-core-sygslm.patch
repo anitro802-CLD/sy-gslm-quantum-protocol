@@ -1,0 +1,63 @@
+diff --git a/src/script/script_error.h b/src/script/script_error.h
+index 8a1b2c3d4e..9f0e1d2c3b 100644
+--- a/src/script/script_error.h
++++ b/src/script/script_error.h
+@@ -42,6 +42,7 @@ typedef enum ScriptError_t
+     SCRIPT_ERR_TAPROOT_WRONG_CONTROL_SIZE,
+     SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT,
+     SCRIPT_ERR_TAPSCRIPT_CHECKMULTISIG,
+     SCRIPT_ERR_TAPSCRIPT_MINIMALIF,
++    SCRIPT_ERR_QUANTUM_SYGSLM_FAILED,
+ 
+     /* Constant scriptCode */
+     SCRIPT_ERR_OP_CODESEPARATOR,
+diff --git a/src/script/script_error.cpp b/src/script/script_error.cpp
+index 1a2b3c4d5e..6f7e8d9c0b 100644
+--- a/src/script/script_error.cpp
++++ b/src/script/script_error.cpp
+@@ -85,6 +85,8 @@ std::string ScriptErrorString(const ScriptError serror)
+             return "Tapscript checkmultisig is disabled";
+         case SCRIPT_ERR_TAPSCRIPT_MINIMALIF:
+             return "Tapscript requires minimal IF/NOTIF inputs";
++        case SCRIPT_ERR_QUANTUM_SYGSLM_FAILED:
++            return "SY-GSLM post-quantum hybrid witness verification failed";
+         case SCRIPT_ERR_OP_CODESEPARATOR:
+             return "Using OP_CODESEPARATOR in non-witness script";
+         case SCRIPT_ERR_SIG_FINDANDDELETE:
+diff --git a/src/script/interpreter.cpp b/src/script/interpreter.cpp
+index 4b5c6d7e8f..2c3d4e5f6a 100644
+--- a/src/script/interpreter.cpp
++++ b/src/script/interpreter.cpp
+@@ -16,6 +16,7 @@
+ #include <crypto/sha256.h>
+ #include <pubkey.h>
+ #include <script/script.h>
++#include <sy_gslm/sy_gslm.hpp>
+ #include <uint256.h>
+ 
+ namespace {
+@@ -1840,6 +1841,30 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion,
+         return VerifyTaprootSpend(witness, program, flags, checker, execdata, serror);
+     }
+ 
++    // BIP-SYGSLM: Witness Version 2 (OP_2) Post-Quantum Hybrid Verification
++    if (witversion == 2 && program.size() == 32 && (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM) == 0) {
++        if (witness.stack.size() != 1) {
++            return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_WITNESS_EMPTY);
++        }
++        uint256 sighash = checker.ComputeQuantumSighash(program, SigVersion::WITNESS_V1);
++        sy_gslm::Hash256 q_sighash{};
++        std::memcpy(q_sighash.data(), sighash.begin(), 32);
++
++        std::vector<uint8_t> spk = {0x52, 0x20};
++        spk.insert(spk.end(), program.begin(), program.end());
++
++        if (!sy_gslm::CosmicHybridVerifier::verify_spend(spk, witness.stack[0], q_sighash)) {
++            return set_error(serror, SCRIPT_ERR_QUANTUM_SYGSLM_FAILED);
++        }
++        return set_success(serror);
++    }
++
+     if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM) {
+         return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+     }

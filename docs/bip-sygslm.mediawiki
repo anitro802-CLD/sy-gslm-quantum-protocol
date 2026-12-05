@@ -1,0 +1,9 @@
+<pre>
+  BIP: SY-GSLM
+  Title: Hybrid Post-Quantum Witness Program (SegWit v2)
+  Type: Standards Track
+  Status: Draft
+</pre>
+
+==Abstract==
+This document specifies a soft-fork extension to Bitcoin using SegWit Witness Version 2 (<code>OP_2</code>) and a 32-byte witness program to authorize post-quantum hybrid spends via a 2,480-byte witness stack item.
